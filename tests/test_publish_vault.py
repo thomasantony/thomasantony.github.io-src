@@ -126,3 +126,14 @@ def test_notes_kind_and_cross_links(tmp_path):
     assert "(@/notes/vault/n.md)" in (out / "p.md").read_text()
     assert 'page_template = "note.html"' in (tmp_path / "notes" / "_index.md").read_text()
     assert not (out / "q.md").exists()
+
+
+def test_inline_tags(tmp_path):
+    v = make(tmp_path, {"A.md": "---\npublish: post\ndate: 2026-01-01\ntags: [Advent of Code]\n---\n"
+                                "## Heading\nusing #rust today, see page#anchor\n```c\n#define X 1\n```\n\n#adventofcode #extra/sub\n"})
+    code, out, _ = run(tmp_path, v)
+    t = (out / "a.md").read_text()
+    assert 'tags = ["Advent of Code", "rust", "extra-sub"]' in t
+    assert "using rust today, see page#anchor" in t
+    assert "#define X 1" in t and "## Heading" in t
+    assert "#adventofcode" not in t and "#extra" not in t

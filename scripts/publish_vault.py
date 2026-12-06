@@ -63,6 +63,40 @@ def publish_kind(value):
     return None
 
 
+def extract_inline_tags(body):
+    """Pull Obsidian #tags out of the body (outside code).
+
+    Lines made only of tags are removed; tags inside a sentence keep their
+    word but lose the '#'. Returns (new_body, [tags]).
+    """
+    found = []
+
+    def collect(m):
+        found.append(m.group(1))
+        return m.group(1)
+
+    def tag_line(m):
+        found.extend(_INLINE_TAG_RE.findall(m.group(0)))
+        return ""
+
+    def clean(seg):
+        seg = _TAG_LINE_RE.sub(tag_line, seg)
+        return _INLINE_TAG_RE.sub(collect, seg)
+
+    return outside_code(body, clean), [t.replace("/", "-") for t in found]
+
+
+def merge_tags(*lists):
+    """Union of tag lists, deduplicated ignoring case and punctuation."""
+    seen, out = set(), []
+    for tag in (t for lst in lists for t in lst):
+        key = re.sub(r"[^a-z0-9]", "", tag.lower())
+        if key and key not in seen:
+            seen.add(key)
+            out.append(tag)
+    return out
+
+
 def normalize_tags(value):
     if value is None:
         return []
@@ -97,6 +131,8 @@ _CODE_RE = re.compile(r"(```.*?```|~~~.*?~~~|`[^`\n]+`)", re.DOTALL)
 _EMBED_RE = re.compile(r"!\[\[([^\]|]+?)(?:\|([^\]]*))?\]\]")
 _LINK_RE = re.compile(r"\[\[([^\]|#]*?)(?:#([^\]|]*))?(?:\|([^\]]*))?\]\]")
 _HIGHLIGHT_RE = re.compile(r"==(?=\S)(.+?)(?<=\S)==")
+_INLINE_TAG_RE = re.compile(r"(?<!\S)#([A-Za-z_][\w/-]*)")
+_TAG_LINE_RE = re.compile(r"^[ \t]*(?:#[A-Za-z_][\w/-]*[ \t]*)+$\n?", re.MULTILINE)
 _COMMENT_RE = re.compile(r"%%.*?%%", re.DOTALL)
 _BLOCK_MATH_RE = re.compile(r"\$\$.+?\$\$", re.DOTALL)
 _INLINE_MATH_RE = re.compile(r"(?<![\\$])\$(?=\S)([^$\n]*?\S)\$(?!\d)")
@@ -205,6 +241,7 @@ class Converter:
             if date is None:
                 date = dt.datetime.fromtimestamp(path.stat().st_mtime, dt.timezone.utc).isoformat()
             warn(f"{path.name}: no `date` property, using {date}")
+        body, inline_tags = extract_inline_tags(body)
         content = self.convert_body(body, path.name)
         latex = meta.get("latex")
         if latex is None:
@@ -214,7 +251,7 @@ class Converter:
                  f"path = {json.dumps(KINDS[kind]['path'] + '/' + slug)}"]
         if meta.get("description"):
             lines.append(f"description = {json.dumps(str(meta['description']), ensure_ascii=False)}")
-        tags = normalize_tags(meta.get("tags"))
+        tags = merge_tags(normalize_tags(meta.get("tags")), inline_tags)
         if tags:
             # notes use the existing `notes` (topic) taxonomy; posts use `tags`
             taxonomy = "notes" if kind == "note" else "tags"
