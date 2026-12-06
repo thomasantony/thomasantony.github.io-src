@@ -3,6 +3,8 @@ title: 'Understanding 3D Gaussian Splats by writing a software renderer'
 description: 'Writing a software renderer for 3D Gaussian Splats in Python and Rust'
 date: 2023-11-13T19:10:35-08:00
 draft: false
+taxonomies:
+  tags: ["graphics", "python", "rust"]
 ---
 
 If you want to skip to the code, you can find it [here](https://github.com/thomasantony/splat/).

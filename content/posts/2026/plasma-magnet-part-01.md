@@ -2,6 +2,8 @@
 title = "Plasma Magnet 01"
 date = "2026-07-18T05:24:01.000Z"
 draft = true
+[taxonomies]
+tags = ["space", "simulation"]
 +++
 
 The plasma magnet is a proposed mode of space propulsion which harnesses the kinetic energy of the solar wind using a magnetic sail. The magnetic sail is powered by a rotating magnetic field that induces currents in the solar wind electrons preferentially (compared to the protons) and hence generates its own magnetic field which is supposed to inflate until the magnetic pressure matches the dynamic pressure of the solar wind.

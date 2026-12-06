@@ -4,6 +4,8 @@ date = 2021-08-19T15:05:51-05:00
 draft = false
 aliases = ["/2021/msl-apollo-guidance"]
 
+[taxonomies]
+tags = ["space", "math", "simulation"]
 [extra]
 latex = true
 +++

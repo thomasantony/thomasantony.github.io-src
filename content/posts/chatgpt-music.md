@@ -3,6 +3,8 @@ title: 'Generating music using ChatGPT'
 description: 'My experiments with generating music using ChatGPT'
 date: 2022-12-04T13:00:42-08:00
 draft: false
+taxonomies:
+  tags: ["machine-learning"]
 ---
 
 I have been experimenting with OpenAI's [ChatGPT](https://chat.openai.com) since it came out a couple of days ago. You can see the transcripts of some of my conversations with it [here](/chatgpt/). Today I tried to get it to generate audio, specifically music. 

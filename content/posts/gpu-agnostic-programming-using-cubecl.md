@@ -2,6 +2,8 @@
 title = "GPU-Agnostic Programming using CubeCL"
 date = "2025-12-29T01:23:21.000Z"
 draft = false
+[taxonomies]
+tags = ["rust", "gpu"]
 +++
 
 [CubeCL](https://crates.io/crates/cubecl) is a Rust crate that is used for writing GPU programs in pure Rust, which is compatible with a wide range of GPU platforms. It is the underlying library powering the "[Burn](https://burn.dev/)" machine learning framework.

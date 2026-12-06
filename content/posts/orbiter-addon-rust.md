@@ -2,6 +2,8 @@
 title: "Orbiter Addon Development in Rust"
 date: 2022-01-10T23:49:12-06:00
 draft: false
+taxonomies:
+  tags: ["rust", "orbiter", "simulation"]
 ---
 
 This short article will explore how to create a spacecraft addon for the [Orbiter](http://orbit.medphys.ucl.ac.uk/) spaceflight simulator in the [Rust](https://rust-lang.org/) programming language. I previously took a stab at this back in 2020 with [limited success](https://github.com/thomasantony/RustMFD). I was much less knowledgeable about Rust at the time and the tooling around C++ bindings were not as mature then. This post is a companion to [this new repository](https://github.com/thomasantony/orbiter-rs) that contains a proof-of-concept for building a spacecraft addon for Orbiter in Rust.
