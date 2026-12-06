@@ -37,7 +37,7 @@ jobs:
       - name: Convert published vault notes into posts
         run: |
           pip install pyyaml
-          python scripts/publish_vault.py --vault vault --out content/posts/vault --static static/vault-assets
+          python scripts/publish_vault.py --vault vault --out content/posts/vault --notes-out content/notes/vault --static static/vault-assets
 
       - name: Build site using Zola
         uses: thomasantony/zola-build-action@main
@@ -148,7 +148,7 @@ jobs:
       - name: Convert published vault notes into posts
         run: |
           pip install pyyaml
-          python scripts/publish_vault.py --vault vault --out content/posts/vault --static static/vault-assets
+          python scripts/publish_vault.py --vault vault --out content/posts/vault --notes-out content/notes/vault --static static/vault-assets
 
       - name: Build site using Zola
         uses: thomasantony/zola-build-action@main

@@ -20,7 +20,8 @@ def make(tmp_path, notes, assets=()):
 
 def run(tmp_path, vault):
     out, static = tmp_path / "out", tmp_path / "static"
-    code = pv.main(["--vault", str(vault), "--out", str(out), "--static", str(static)])
+    code = pv.main(["--vault", str(vault), "--out", str(out), "--notes-out", str(tmp_path / "notes"),
+                    "--static", str(static)])
     return code, out, static
 
 
@@ -108,3 +109,20 @@ def test_lfs_pointer_image_dropped(tmp_path):
     _, out, static = run(tmp_path, v)
     assert "pic.png" not in (out / "a.md").read_text()
     assert not (static / "pic.png").exists()
+
+
+def test_notes_kind_and_cross_links(tmp_path):
+    v = make(tmp_path, {
+        "P.md": "---\npublish: post\ndate: 2026-01-01\n---\nsee [[N]]\n",
+        "N.md": "---\npublish: note\ndate: 2026-01-01\ntags: [Topic One]\n---\nback to [[P]] and [[#Part 1]]\n\\n## Part 1\n",
+        "Q.md": "---\npublish: false\n---\nno\n",
+    })
+    code, out, _ = run(tmp_path, v)
+    assert code == 0
+    note = (tmp_path / "notes" / "n.md").read_text()
+    assert 'path = "notes/n"' in note
+    assert 'notes = ["Topic One"]' in note and "tags =" not in note
+    assert "(@/posts/vault/p.md)" in note and "[Part 1](#part-1)" in note
+    assert "(@/notes/vault/n.md)" in (out / "p.md").read_text()
+    assert 'page_template = "note.html"' in (tmp_path / "notes" / "_index.md").read_text()
+    assert not (out / "q.md").exists()

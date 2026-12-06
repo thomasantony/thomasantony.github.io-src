@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
-"""Convert Obsidian notes flagged `publish: true` into Zola blog posts.
+"""Convert Obsidian notes flagged for publishing into Zola content.
 
-Usage: publish_vault.py --vault DIR --out content/posts/vault --static static/vault-assets
+`publish: true` (or `post`) -> blog post at /posts/<slug>/
+`publish: note`             -> note at /notes/<slug>/
+
+Usage: publish_vault.py --vault DIR --out content/posts/vault \
+           --notes-out content/notes/vault --static static/vault-assets
 """
 import argparse
 import datetime as dt
@@ -18,7 +22,10 @@ import yaml
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
 SKIP_DIRS = {".obsidian", ".git", ".trash", "assets", "node_modules"}
 URL_PREFIX = "/vault-assets"
-POSTS_REF = "@/posts/vault"
+KINDS = {
+    "post": {"ref": "@/posts/vault", "path": "posts", "template": "post.html"},
+    "note": {"ref": "@/notes/vault", "path": "notes", "template": "note.html"},
+}
 
 
 class PublishError(Exception):
@@ -45,6 +52,15 @@ def split_frontmatter(text):
     if not isinstance(meta, dict):
         raise PublishError("front matter is not a mapping")
     return meta, text[m.end():]
+
+
+def publish_kind(value):
+    """Map the `publish` property to 'post', 'note' or None."""
+    if value is True or value == "post":
+        return "post"
+    if value == "note":
+        return "note"
+    return None
 
 
 def normalize_tags(value):
@@ -79,7 +95,7 @@ def git_first_commit_date(path, vault):
 # Segments of markdown that must not be rewritten (code).
 _CODE_RE = re.compile(r"(```.*?```|~~~.*?~~~|`[^`\n]+`)", re.DOTALL)
 _EMBED_RE = re.compile(r"!\[\[([^\]|]+?)(?:\|([^\]]*))?\]\]")
-_LINK_RE = re.compile(r"\[\[([^\]|#]+?)(?:#([^\]|]*))?(?:\|([^\]]*))?\]\]")
+_LINK_RE = re.compile(r"\[\[([^\]|#]*?)(?:#([^\]|]*))?(?:\|([^\]]*))?\]\]")
 _HIGHLIGHT_RE = re.compile(r"==(?=\S)(.+?)(?<=\S)==")
 _COMMENT_RE = re.compile(r"%%.*?%%", re.DOTALL)
 _BLOCK_MATH_RE = re.compile(r"\$\$.+?\$\$", re.DOTALL)
@@ -98,16 +114,17 @@ def has_math(text):
 
 
 class Converter:
-    def __init__(self, vault, out, static):
-        self.vault, self.out, self.static = vault, out, static
+    def __init__(self, vault, out, notes_out, static):
+        self.vault, self.static = vault, static
+        self.outdirs = {"post": out, "note": notes_out}
         self.assets = {}
         for p in (vault / "assets").rglob("*") if (vault / "assets").is_dir() else []:
             if p.is_file():
                 self.assets.setdefault(p.name, p)
-        self.published = {}  # stem -> (path, meta, body, slug)
+        self.published = {}  # stem -> (path, meta, body, slug, kind)
 
     def discover(self):
-        slugs = {}
+        slugs = {}  # (kind, slug) -> filename
         for p in sorted(self.vault.rglob("*.md")):
             if SKIP_DIRS & set(p.relative_to(self.vault).parts[:-1]):
                 continue
@@ -117,16 +134,17 @@ class Converter:
                 if p.read_text(encoding="utf-8").startswith("---") and "publish" in p.read_text(encoding="utf-8")[:2000]:
                     raise PublishError(f"{p.name}: {e}")
                 continue
-            if meta.get("publish") is not True:
+            kind = publish_kind(meta.get("publish"))
+            if kind is None:
                 continue
             title = str(meta.get("title") or p.stem)
             slug = str(meta.get("slug") or slugify(title))
             if not slug:
                 raise PublishError(f"{p.name}: cannot derive a slug")
-            if slug in slugs:
-                raise PublishError(f"slug collision '{slug}': {slugs[slug]} and {p.name}")
-            slugs[slug] = p.name
-            self.published[p.stem] = (p, meta, body, slug)
+            if (kind, slug) in slugs:
+                raise PublishError(f"slug collision '{slug}': {slugs[(kind, slug)]} and {p.name}")
+            slugs[(kind, slug)] = p.name
+            self.published[p.stem] = (p, meta, body, slug, kind)
         return len(self.published)
 
     def copy_asset(self, name, note):
@@ -158,6 +176,10 @@ class Converter:
 
         def link(m):
             target, heading, alias = m.group(1).strip(), m.group(2), m.group(3)
+            if not target:  # [[#Heading]]: link within the same note
+                if not heading:
+                    return m.group(0)
+                return f"[{(alias or heading).strip()}](#{slugify(heading)})"
             label = (alias or target if not heading or alias else f"{target} > {heading}").strip()
             entry = self.published.get(target)
             if not entry:
@@ -165,7 +187,7 @@ class Converter:
                     warn(f"{note}: link to unpublished note '{target}' rendered as plain text")
                 return label
             anchor = f"#{slugify(heading)}" if heading else ""
-            return f"[{label}]({POSTS_REF}/{entry[3]}.md{anchor})"
+            return f"[{label}]({KINDS[entry[4]]['ref']}/{entry[3]}.md{anchor})"
 
         def convert(seg):
             seg = _EMBED_RE.sub(embed, seg)
@@ -175,7 +197,7 @@ class Converter:
         return outside_code(body, convert).strip() + "\n"
 
     def render(self, stem):
-        path, meta, body, slug = self.published[stem]
+        path, meta, body, slug, kind = self.published[stem]
         title = str(meta.get("title") or stem)
         date = meta.get("date")
         if date is None:
@@ -189,29 +211,33 @@ class Converter:
             latex = has_math(content)
         lines = ["+++", f"title = {json.dumps(title, ensure_ascii=False)}",
                  f"date = {json.dumps(format_date(date))}", "draft = false",
-                 f"path = {json.dumps('posts/' + slug)}"]
+                 f"path = {json.dumps(KINDS[kind]['path'] + '/' + slug)}"]
         if meta.get("description"):
             lines.append(f"description = {json.dumps(str(meta['description']), ensure_ascii=False)}")
         tags = normalize_tags(meta.get("tags"))
         if tags:
-            lines += ["[taxonomies]", "tags = " + json.dumps(tags, ensure_ascii=False)]
+            # notes use the existing `notes` (topic) taxonomy; posts use `tags`
+            taxonomy = "notes" if kind == "note" else "tags"
+            lines += ["[taxonomies]", f"{taxonomy} = " + json.dumps(tags, ensure_ascii=False)]
         if latex:
             lines += ["[extra]", "latex = true"]
         lines += ["+++", ""]
-        return slug, "\n".join(lines) + "\n" + content
+        return kind, slug, "\n".join(lines) + "\n" + content
 
     def run(self):
         self.discover()
-        for d in (self.out, self.static):
+        for d in (*self.outdirs.values(), self.static):
             if d.exists():
                 shutil.rmtree(d)
-        self.out.mkdir(parents=True, exist_ok=True)
-        # Transparent section so posts here behave like the per-year folders.
-        (self.out / "_index.md").write_text(
-            '+++\ntransparent = true\nrender = false\npage_template = "post.html"\n+++\n')
+        for kind, d in self.outdirs.items():
+            d.mkdir(parents=True, exist_ok=True)
+            # Transparent section so pages here use the right template and
+            # appear in the parent section (posts list / notes).
+            (d / "_index.md").write_text(
+                f'+++\ntransparent = true\nrender = false\npage_template = "{KINDS[kind]["template"]}"\n+++\n')
         for stem in self.published:
-            slug, text = self.render(stem)
-            (self.out / f"{slug}.md").write_text(text, encoding="utf-8")
+            kind, slug, text = self.render(stem)
+            (self.outdirs[kind] / f"{slug}.md").write_text(text, encoding="utf-8")
         return len(self.published)
 
 
@@ -219,10 +245,11 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--vault", required=True, type=Path)
     ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--notes-out", required=True, type=Path)
     ap.add_argument("--static", required=True, type=Path)
     args = ap.parse_args(argv)
     try:
-        n = Converter(args.vault.resolve(), args.out, args.static).run()
+        n = Converter(args.vault.resolve(), args.out, args.notes_out, args.static).run()
     except PublishError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
