@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 
-<h2>{{ term.name }}</h2>
+<h2>#{{ term.name }}</h2>
     <ul>
         {% for page in term.pages %}
         <li><a href="{{page.permalink}}">{{page.title}}</a></li>

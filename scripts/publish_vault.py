@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""Convert Obsidian notes flagged `publish: true` into Zola blog posts.
+
+Usage: publish_vault.py --vault DIR --out content/posts/vault --static static/vault-assets
+"""
+import argparse
+import datetime as dt
+import json
+import re
+import shutil
+import subprocess
+import sys
+import unicodedata
+from pathlib import Path
+
+import yaml
+
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
+SKIP_DIRS = {".obsidian", ".git", ".trash", "assets", "node_modules"}
+URL_PREFIX = "/vault-assets"
+POSTS_REF = "@/posts/vault"
+
+
+class PublishError(Exception):
+    pass
+
+
+def warn(msg):
+    print(f"warning: {msg}", file=sys.stderr)
+
+
+def slugify(text):
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def split_frontmatter(text):
+    m = re.match(r"\A---[ \t]*\n(.*?)\n---[ \t]*(?:\n|\Z)", text, re.DOTALL)
+    if not m:
+        return {}, text
+    try:
+        meta = yaml.safe_load(m.group(1)) or {}
+    except yaml.YAMLError as e:
+        raise PublishError(f"malformed front matter: {e}")
+    if not isinstance(meta, dict):
+        raise PublishError("front matter is not a mapping")
+    return meta, text[m.end():]
+
+
+def normalize_tags(value):
+    if value is None:
+        return []
+    if isinstance(value, str):
+        value = re.split(r"[,\s]+", value)
+    return [str(t).lstrip("#").strip() for t in value if str(t).strip()]
+
+
+def format_date(value):
+    if isinstance(value, dt.datetime):
+        return value.isoformat()
+    if isinstance(value, dt.date):
+        return value.isoformat() + "T00:00:00Z"
+    return str(value)
+
+
+def git_first_commit_date(path, vault):
+    try:
+        out = subprocess.run(
+            ["git", "log", "--follow", "--format=%aI", "--", str(path.relative_to(vault))],
+            cwd=vault, capture_output=True, text=True, check=True,
+        ).stdout.split()
+        if out:
+            return out[-1]
+    except (subprocess.CalledProcessError, FileNotFoundError):
+        pass
+    return None
+
+
+# Segments of markdown that must not be rewritten (code).
+_CODE_RE = re.compile(r"(```.*?```|~~~.*?~~~|`[^`\n]+`)", re.DOTALL)
+_EMBED_RE = re.compile(r"!\[\[([^\]|]+?)(?:\|([^\]]*))?\]\]")
+_LINK_RE = re.compile(r"\[\[([^\]|#]+?)(?:#([^\]|]*))?(?:\|([^\]]*))?\]\]")
+_HIGHLIGHT_RE = re.compile(r"==(?=\S)(.+?)(?<=\S)==")
+_COMMENT_RE = re.compile(r"%%.*?%%", re.DOTALL)
+_BLOCK_MATH_RE = re.compile(r"\$\$.+?\$\$", re.DOTALL)
+_INLINE_MATH_RE = re.compile(r"(?<![\\$])\$(?=\S)([^$\n]*?\S)\$(?!\d)")
+
+
+def outside_code(text, fn):
+    parts = _CODE_RE.split(text)
+    return "".join(p if i % 2 else fn(p) for i, p in enumerate(parts))
+
+
+def has_math(text):
+    found = []
+    outside_code(text, lambda p: found.append(bool(_BLOCK_MATH_RE.search(p) or _INLINE_MATH_RE.search(p))) or p)
+    return any(found)
+
+
+class Converter:
+    def __init__(self, vault, out, static):
+        self.vault, self.out, self.static = vault, out, static
+        self.assets = {}
+        for p in (vault / "assets").rglob("*") if (vault / "assets").is_dir() else []:
+            if p.is_file():
+                self.assets.setdefault(p.name, p)
+        self.published = {}  # stem -> (path, meta, body, slug)
+
+    def discover(self):
+        slugs = {}
+        for p in sorted(self.vault.rglob("*.md")):
+            if SKIP_DIRS & set(p.relative_to(self.vault).parts[:-1]):
+                continue
+            try:
+                meta, body = split_frontmatter(p.read_text(encoding="utf-8"))
+            except PublishError as e:
+                if p.read_text(encoding="utf-8").startswith("---") and "publish" in p.read_text(encoding="utf-8")[:2000]:
+                    raise PublishError(f"{p.name}: {e}")
+                continue
+            if meta.get("publish") is not True:
+                continue
+            title = str(meta.get("title") or p.stem)
+            slug = str(meta.get("slug") or slugify(title))
+            if not slug:
+                raise PublishError(f"{p.name}: cannot derive a slug")
+            if slug in slugs:
+                raise PublishError(f"slug collision '{slug}': {slugs[slug]} and {p.name}")
+            slugs[slug] = p.name
+            self.published[p.stem] = (p, meta, body, slug)
+        return len(self.published)
+
+    def copy_asset(self, name, note):
+        src = self.assets.get(Path(name).name)
+        if not src:
+            warn(f"{note}: embedded file '{name}' not found in assets/, dropped")
+            return None
+        with src.open("rb") as fh:
+            if fh.read(40).startswith(b"version https://git-lfs"):
+                warn(f"{note}: '{name}' is an un-fetched Git LFS pointer, dropped")
+                return None
+        self.static.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, self.static / src.name)
+        return f"{URL_PREFIX}/{src.name}"
+
+    def convert_body(self, body, note):
+        body = _COMMENT_RE.sub("", body)
+
+        def embed(m):
+            target, alias = m.group(1).strip(), (m.group(2) or "").strip()
+            if Path(target).suffix.lower() not in IMAGE_EXTS:
+                warn(f"{note}: non-image embed '![[{target}]]' dropped")
+                return ""
+            url = self.copy_asset(target, note)
+            if not url:
+                return ""
+            alt = "" if alias.isdigit() or re.fullmatch(r"\d+x\d+", alias) else alias
+            return f"![{alt}]({url})"
+
+        def link(m):
+            target, heading, alias = m.group(1).strip(), m.group(2), m.group(3)
+            label = (alias or target if not heading or alias else f"{target} > {heading}").strip()
+            entry = self.published.get(target)
+            if not entry:
+                if Path(target).suffix.lower() == "":
+                    warn(f"{note}: link to unpublished note '{target}' rendered as plain text")
+                return label
+            anchor = f"#{slugify(heading)}" if heading else ""
+            return f"[{label}]({POSTS_REF}/{entry[3]}.md{anchor})"
+
+        def convert(seg):
+            seg = _EMBED_RE.sub(embed, seg)
+            seg = _LINK_RE.sub(link, seg)
+            return _HIGHLIGHT_RE.sub(r"<mark>\1</mark>", seg)
+
+        return outside_code(body, convert).strip() + "\n"
+
+    def render(self, stem):
+        path, meta, body, slug = self.published[stem]
+        title = str(meta.get("title") or stem)
+        date = meta.get("date")
+        if date is None:
+            date = git_first_commit_date(path, self.vault)
+            if date is None:
+                date = dt.datetime.fromtimestamp(path.stat().st_mtime, dt.timezone.utc).isoformat()
+            warn(f"{path.name}: no `date` property, using {date}")
+        content = self.convert_body(body, path.name)
+        latex = meta.get("latex")
+        if latex is None:
+            latex = has_math(content)
+        lines = ["+++", f"title = {json.dumps(title, ensure_ascii=False)}",
+                 f"date = {json.dumps(format_date(date))}", "draft = false",
+                 f"path = {json.dumps('posts/' + slug)}"]
+        if meta.get("description"):
+            lines.append(f"description = {json.dumps(str(meta['description']), ensure_ascii=False)}")
+        tags = normalize_tags(meta.get("tags"))
+        if tags:
+            lines += ["[taxonomies]", "tags = " + json.dumps(tags, ensure_ascii=False)]
+        if latex:
+            lines += ["[extra]", "latex = true"]
+        lines += ["+++", ""]
+        return slug, "\n".join(lines) + "\n" + content
+
+    def run(self):
+        self.discover()
+        for d in (self.out, self.static):
+            if d.exists():
+                shutil.rmtree(d)
+        self.out.mkdir(parents=True, exist_ok=True)
+        # Transparent section so posts here behave like the per-year folders.
+        (self.out / "_index.md").write_text(
+            '+++\ntransparent = true\nrender = false\npage_template = "post.html"\n+++\n')
+        for stem in self.published:
+            slug, text = self.render(stem)
+            (self.out / f"{slug}.md").write_text(text, encoding="utf-8")
+        return len(self.published)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--vault", required=True, type=Path)
+    ap.add_argument("--out", required=True, type=Path)
+    ap.add_argument("--static", required=True, type=Path)
+    args = ap.parse_args(argv)
+    try:
+        n = Converter(args.vault.resolve(), args.out, args.static).run()
+    except PublishError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print(f"published {n} note(s)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

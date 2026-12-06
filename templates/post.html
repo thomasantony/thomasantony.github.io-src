@@ -9,5 +9,10 @@
   <div class="post-content">
     {{ page.content | safe }}
   </div>
+  {% if page.taxonomies.tags %}
+  <footer class="post-tags">
+    {% for tag in page.taxonomies.tags %}<a href="{{ get_taxonomy_url(kind='tags', name=tag) | safe }}">#{{ tag }}</a> {% endfor %}
+  </footer>
+  {% endif %}
 </article>
 {% endblock content %}

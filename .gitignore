@@ -14,3 +14,11 @@ $RECYCLE.BIN/
 .DS_Store
 
 requirements.md
+
+# Generated from the Obsidian vault by scripts/publish_vault.py
+/content/posts/vault/
+/content/notes/vault/
+/static/vault-assets/
+
+__pycache__/
+.pytest_cache/

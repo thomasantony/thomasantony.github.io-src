@@ -20,6 +20,25 @@ jobs:
           token: ${{ secrets.PRIVATE_TOKEN }}
           path: content/notes
 
+      - name: Check out the Obsidian vault
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ secrets.VAULT_REPO }}
+          ref: master
+          token: ${{ secrets.PRIVATE_TOKEN }}
+          path: vault
+          lfs: false       # vault LFS files live in R2; images are skipped for now
+          fetch-depth: 0   # full history, used for the first-commit date fallback
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Convert published vault notes into posts
+        run: |
+          pip install pyyaml
+          python scripts/publish_vault.py --vault vault --out content/posts/vault --static static/vault-assets
+
       - name: Build site using Zola
         uses: thomasantony/zola-build-action@main
         env:
@@ -111,6 +130,25 @@ jobs:
           ref: master
           token: ${{ secrets.PRIVATE_TOKEN }}
           path: content/notes
+
+      - name: Check out the Obsidian vault
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ secrets.VAULT_REPO }}
+          ref: master
+          token: ${{ secrets.PRIVATE_TOKEN }}
+          path: vault
+          lfs: false       # vault LFS files live in R2; images are skipped for now
+          fetch-depth: 0   # full history, used for the first-commit date fallback
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Convert published vault notes into posts
+        run: |
+          pip install pyyaml
+          python scripts/publish_vault.py --vault vault --out content/posts/vault --static static/vault-assets
 
       - name: Build site using Zola
         uses: thomasantony/zola-build-action@main
