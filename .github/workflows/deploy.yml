@@ -9,9 +9,22 @@ jobs:
     if: github.ref != 'refs/heads/master'
     steps:
       - name: checkout
-        uses: thomasantony/action-cached-lfs-checkout@v1
-      - name: Cleanup any LFS refs
-        run: find . -type f -name "*.lfs" -o -name "*.gitattributes" | xargs rm -f
+        uses: actions/checkout@v4
+        with:
+          lfs: false   # fetched below so the objects can be cached
+
+      - name: List LFS objects (cache key)
+        run: git lfs ls-files -l | cut -d' ' -f1 | sort > .lfs-assets-id
+
+      - name: Cache LFS objects
+        uses: actions/cache@v4
+        with:
+          path: .git/lfs
+          key: lfs-${{ hashFiles('.lfs-assets-id') }}
+
+      - name: Fetch LFS objects (PDFs)
+        run: git lfs pull
+
       - name: Check out the private notes repo
         uses: actions/checkout@v3
         with:
@@ -120,9 +133,22 @@ jobs:
 
     steps:
       - name: checkout
-        uses: thomasantony/action-cached-lfs-checkout@v1
-      - name: Cleanup any LFS refs
-        run: find . -type f -name "*.lfs" -o -name "*.gitattributes" | xargs rm -f
+        uses: actions/checkout@v4
+        with:
+          lfs: false   # fetched below so the objects can be cached
+
+      - name: List LFS objects (cache key)
+        run: git lfs ls-files -l | cut -d' ' -f1 | sort > .lfs-assets-id
+
+      - name: Cache LFS objects
+        uses: actions/cache@v4
+        with:
+          path: .git/lfs
+          key: lfs-${{ hashFiles('.lfs-assets-id') }}
+
+      - name: Fetch LFS objects (PDFs)
+        run: git lfs pull
+
       - name: Check out the private notes repo
         uses: actions/checkout@v3
         with:
