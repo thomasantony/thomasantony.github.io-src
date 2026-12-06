@@ -3,7 +3,7 @@
 
 <h2>{{ term.name }}</h2>
     <ul>
-        {% for page in term.pages %}
+        {% for page in term.pages | sort(attribute="date") %}
         <li><a href="{{page.permalink}}">{{page.title}}</a></li>
         {% endfor %}
     </ul>
