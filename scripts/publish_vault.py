@@ -3,6 +3,8 @@
 
 `publish: true` (or `post`) -> blog post at /posts/<slug>/
 `publish: note`             -> note at /notes/<slug>/
+`topics: [Free Text]`       -> a note's topics (the /notes/ taxonomy); without it,
+                               a note's `tags` are used as its topics
 
 Usage: publish_vault.py --vault DIR --out content/posts/vault \
            --notes-out content/notes/vault --static static/vault-assets
@@ -95,6 +97,15 @@ def merge_tags(*lists):
             seen.add(key)
             out.append(tag)
     return out
+
+
+def as_list(value):
+    """A property as a list of strings; a plain string is ONE entry (spaces allowed)."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        value = [value]
+    return [str(v).strip() for v in value if str(v).strip()]
 
 
 def normalize_tags(value):
@@ -252,10 +263,20 @@ class Converter:
         if meta.get("description"):
             lines.append(f"description = {json.dumps(str(meta['description']), ensure_ascii=False)}")
         tags = merge_tags(normalize_tags(meta.get("tags")), inline_tags)
-        if tags:
-            # notes use the existing `notes` (topic) taxonomy; posts use `tags`
-            taxonomy = "notes" if kind == "note" else "tags"
-            lines += ["[taxonomies]", f"{taxonomy} = " + json.dumps(tags, ensure_ascii=False)]
+        topics = as_list(meta.get("topics")) if kind == "note" else []
+        tax = {}
+        if kind == "note":
+            # topics (free text) feed the notes taxonomy; fall back to tags
+            if topics:
+                tax["notes"], tax["tags"] = topics, tags
+            else:
+                tax["notes"] = tags
+        else:
+            tax["tags"] = tags
+        tax = {k: v for k, v in tax.items() if v}
+        if tax:
+            lines.append("[taxonomies]")
+            lines += [f"{k} = " + json.dumps(v, ensure_ascii=False) for k, v in tax.items()]
         if latex:
             lines += ["[extra]", "latex = true"]
         lines += ["+++", ""]

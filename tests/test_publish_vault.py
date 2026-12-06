@@ -137,3 +137,14 @@ def test_inline_tags(tmp_path):
     assert "using rust today, see page#anchor" in t
     assert "#define X 1" in t and "## Heading" in t
     assert "#adventofcode" not in t and "#extra" not in t
+
+
+def test_note_topics_property(tmp_path):
+    v = make(tmp_path, {
+        "T.md": "---\npublish: note\ndate: 2026-01-01\ntopics: Advent of Code\ntags: [advent-of-code]\n---\n#adventofcode\n",
+        "U.md": "---\npublish: note\ndate: 2026-01-01\ntags: [solo]\n---\nx\n",
+    })
+    run(tmp_path, v)
+    t = (tmp_path / "notes" / "t.md").read_text()
+    assert 'notes = ["Advent of Code"]' in t and 'tags = ["advent-of-code"]' in t
+    assert 'notes = ["solo"]' in (tmp_path / "notes" / "u.md").read_text()
