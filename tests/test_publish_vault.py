@@ -148,3 +148,46 @@ def test_note_topics_property(tmp_path):
     t = (tmp_path / "notes" / "t.md").read_text()
     assert 'notes = ["Advent of Code"]' in t and 'tags = ["advent-of-code"]' in t
     assert 'notes = ["solo"]' in (tmp_path / "notes" / "u.md").read_text()
+
+
+def test_callouts(tmp_path):
+    v = make(tmp_path, {
+        "B.md": "---\npublish: note\ndate: 2026-01-01\n---\nbody\n",
+        "A.md": (
+            "---\npublish: note\ndate: 2026-01-01\n---\n"
+            "> plain quote\n\n"
+            "> [!tip]- Spoiler: Part 1 & Part 2\n"
+            ">\n"
+            "> See [[B]] and ==marked== with $x^2$:\n"
+            ">\n"
+            "> ```c\n"
+            "> #define MAX 10\n"
+            ">\n"
+            "> \tint x = 0;\n"
+            "> ```\n"
+            "## Next\n\n"
+            "> [!info]+ Expanded\n"
+            "> Open by default\n\n"
+            "> [!warning]-\n"
+            "> Default title\n\n"
+            "> [!note] Interpretation\n"
+            "> Non-collapsible\n\n"
+            "```markdown\n"
+            "> [!tip]- Inside code fence\n"
+            "> Must not convert\n"
+            "```\n"
+        ),
+    })
+    code, _, _ = run(tmp_path, v)
+    assert code == 0
+    t = (tmp_path / "notes" / "a.md").read_text()
+    assert "latex = true" in t
+    assert "> plain quote" in t
+    assert '<details class="callout callout-tip">\n<summary>Spoiler: Part 1 &amp; Part 2</summary>' in t
+    assert "See [B](@/notes/vault/b.md) and <mark>marked</mark> with $x^2$:" in t
+    assert "```c\n#define MAX 10\n\n\tint x = 0;\n```\n\n</details>\n\n## Next" in t
+    assert "tags =" not in t
+    assert '<details class="callout callout-info" open>\n<summary>Expanded</summary>\n\nOpen by default\n\n</details>' in t
+    assert '<details class="callout callout-warning">\n<summary>Warning</summary>\n\nDefault title\n\n</details>' in t
+    assert '<div class="callout callout-note">\n<div class="callout-title">Interpretation</div>\n\nNon-collapsible\n\n</div>' in t
+    assert "```markdown\n> [!tip]- Inside code fence\n> Must not convert\n```" in t

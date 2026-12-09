@@ -203,6 +203,39 @@ blockquote {
   }
 }
 
+.callout {
+  margin: var(--space-lg) 0;
+  padding: var(--space-sm) var(--space-md);
+  border-left: 4px solid var(--accent-primary);
+  background: var(--bg-secondary);
+  border-radius: var(--border-radius);
+
+  > :last-child {
+    margin-bottom: 0;
+  }
+
+  p {
+    margin: var(--space-sm) 0;
+  }
+
+  .callout-title {
+    font-weight: 600;
+    margin-bottom: var(--space-xs);
+  }
+}
+
+details.callout {
+  > summary {
+    cursor: pointer;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+
+  &[open] > summary {
+    margin-bottom: var(--space-sm);
+  }
+}
+
 img {
   max-width: 100%;
   display: block;

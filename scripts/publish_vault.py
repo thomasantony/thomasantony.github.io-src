@@ -11,6 +11,7 @@ Usage: publish_vault.py --vault DIR --out content/posts/vault \
 """
 import argparse
 import datetime as dt
+import html
 import json
 import re
 import shutil
@@ -147,6 +148,85 @@ _TAG_LINE_RE = re.compile(r"^[ \t]*(?:#[A-Za-z_][\w/-]*[ \t]*)+$\n?", re.MULTILI
 _COMMENT_RE = re.compile(r"%%.*?%%", re.DOTALL)
 _BLOCK_MATH_RE = re.compile(r"\$\$.+?\$\$", re.DOTALL)
 _INLINE_MATH_RE = re.compile(r"(?<![\\$])\$(?=\S)([^$\n]*?\S)\$(?!\d)")
+_FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})")
+_CALLOUT_HEADER_RE = re.compile(r"^>[ \t]*\[!([A-Za-z0-9_-]+)\]([+-])?(?:[ \t]+(.*?))?[ \t]*$")
+_QUOTE_PREFIX_RE = re.compile(r"^> ?")
+
+
+def convert_callouts(text):
+    """Convert Obsidian callouts into HTML blocks for Zola.
+
+    Collapsible callouts (`> [!type]-` / `> [!type]+`) become `<details>`
+    blocks (collapsed or open respectively); non-collapsible callouts
+    (`> [!type]`) become `<div class="callout ...">`.
+    """
+    lines = text.splitlines()
+    out = []
+    i = 0
+    fence_char, fence_len = None, 0
+
+    while i < len(lines):
+        line = lines[i]
+        fm = _FENCE_RE.match(line)
+        if fence_char is not None:
+            if fm and fm.group(1)[0] == fence_char and len(fm.group(1)) >= fence_len and line.strip() == fm.group(1):
+                fence_char, fence_len = None, 0
+            out.append(line)
+            i += 1
+            continue
+        if fm:
+            fence_char, fence_len = fm.group(1)[0], len(fm.group(1))
+            out.append(line)
+            i += 1
+            continue
+
+        cm = _CALLOUT_HEADER_RE.match(line)
+        if not cm:
+            out.append(line)
+            i += 1
+            continue
+
+        kind = cm.group(1).lower()
+        fold = cm.group(2)
+        title = (cm.group(3) or "").strip() or cm.group(1).capitalize()
+        i += 1
+
+        body_lines = []
+        while i < len(lines) and lines[i].startswith(">"):
+            body_lines.append(_QUOTE_PREFIX_RE.sub("", lines[i], count=1))
+            i += 1
+
+        while body_lines and body_lines[0] == "":
+            body_lines.pop(0)
+        while body_lines and body_lines[-1] == "":
+            body_lines.pop()
+
+        body_md = "\n".join(body_lines)
+        safe_title = html.escape(title, quote=False)
+        cls = f"callout callout-{kind}"
+
+        if out and out[-1].strip() != "":
+            out.append("")
+
+        if fold in ("-", "+"):
+            open_attr = " open" if fold == "+" else ""
+            if body_md:
+                out.append(f'<details class="{cls}"{open_attr}>\n<summary>{safe_title}</summary>\n\n{body_md}\n\n</details>')
+            else:
+                out.append(f'<details class="{cls}"{open_attr}>\n<summary>{safe_title}</summary>\n</details>')
+        else:
+            if body_md:
+                out.append(f'<div class="{cls}">\n<div class="callout-title">{safe_title}</div>\n\n{body_md}\n\n</div>')
+            else:
+                out.append(f'<div class="{cls}">\n<div class="callout-title">{safe_title}</div>\n</div>')
+
+        if i < len(lines) and lines[i].strip() != "":
+            out.append("")
+
+    result = "\n".join(out)
+    if text.endswith("\n"):
+        result += "\n"
+    return result
 
 
 def outside_code(text, fn):
@@ -252,6 +332,7 @@ class Converter:
             if date is None:
                 date = dt.datetime.fromtimestamp(path.stat().st_mtime, dt.timezone.utc).isoformat()
             warn(f"{path.name}: no `date` property, using {date}")
+        body = convert_callouts(body)
         body, inline_tags = extract_inline_tags(body)
         content = self.convert_body(body, path.name)
         latex = meta.get("latex")
